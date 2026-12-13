@@ -18,7 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -37,13 +39,21 @@ public class ScraperCronJob {
         private final MotorPuntuacionPlantel motorPuntuacionPlantel;
         private final PuntuacionService puntuacionService;
 
+        // Desde cuánto después del inicio se mira si la página ya dice "Finalizado"
+        private static final Duration INICIO_CONTROL_FINALIZADO = Duration.ofHours(2);
+
         /**
          * Corre cada media hora (a las en punto y a las y media).
-         * Un partido recién entra acá cuando pasa a FINALIZADO, 3 h después de su
-         * inicio (ver JornadaService.cerrarPartidosVencidos), para no leer un
-         * acta a mitad de partido. Si GES todavía no publicó el acta, el
-         * partido queda FINALIZADO y se reintenta en la próxima pasada. Sin
-         * partidos pendientes, cada pasada es una sola consulta a la base.
+         * Carga dos tipos de partidos:
+         * - Los PROGRAMADOS que empezaron hace más de INICIO_CONTROL_FINALIZADO y
+         * cuya página ya dice "Finalizado". Así las estadísticas entran poco
+         * después del final, sin esperar las 3 h.
+         * - Los FINALIZADOS (3 h después del inicio, ver
+         * JornadaService.cerrarPartidosVencidos), diga o no "Finalizado" la página:
+         * es el respaldo por si GES nunca lo marca terminado.
+         * Si GES todavía no publicó el acta, el partido queda como estaba y se
+         * reintenta en la próxima pasada. Los puntajes parciales se recalculan
+         * solo en las jornadas donde se cargó algún partido o marcador.
          *
          * Flujo:
          * 1. Verifica que haya una jornada EN_JUEGO (si no, no hace nada)
@@ -58,9 +68,11 @@ public class ScraperCronJob {
                 // Jornadas cuyos puntajes hay que recalcular al terminar
                 Set<Long> jornadasARecalcular = new LinkedHashSet<>();
 
-                // Buscar partidos FINALIZADOS no procesados
-                List<Partido> pendientes = partidoRepo
-                                .findByEstadoAndEstadisticasProcesadasFalseOrderByFechaHoraAsc(EstadoPartido.FINALIZADO);
+                // Partidos FINALIZADOS no procesados, más los que todavía figuran
+                // PROGRAMADOS pero la página ya muestra terminados
+                List<Partido> pendientes = new ArrayList<>(partidoRepo
+                                .findByEstadoAndEstadisticasProcesadasFalseOrderByFechaHoraAsc(EstadoPartido.FINALIZADO));
+                pendientes.addAll(terminadosSegunGes(LocalDateTime.now()));
 
                 if (pendientes.isEmpty()) {
                         log.info("[CRON] No hay partidos pendientes de procesar.");
@@ -68,13 +80,13 @@ public class ScraperCronJob {
                         log.info("[CRON] Partidos pendientes: {}", pendientes.size());
 
                         for (Partido partido : pendientes) {
-                                // Todas las jornadas con pendientes, no solo la del más antiguo: un
-                                // partido trabado de una jornada vieja no debe frenar los puntajes
-                                // en vivo de la jornada actual.
-                                jornadasARecalcular.add(partido.getJornada().getId());
-
                                 try {
                                         procesarPartido(partido);
+                                        // Solo se recalcula la jornada si se cargó algo: un partido
+                                        // sin acta publicada no cambia ningún puntaje. Y cada jornada
+                                        // por separado: un partido trabado de una jornada vieja no
+                                        // frena los puntajes en vivo de la actual.
+                                        jornadasARecalcular.add(partido.getJornada().getId());
                                 } catch (Exception e) {
                                         log.error("[CRON] Error procesando partido {}: {}",
                                                         partido.getGesHash(), e.getMessage(), e);
@@ -92,6 +104,43 @@ public class ScraperCronJob {
                         // definitivo
                         puntuacionService.calcularPuntajesDeJornada(jornadaId, false);
                 }
+        }
+
+        /**
+         * Partidos todavía PROGRAMADOS (no pasaron las 3 h que los pasan a
+         * FINALIZADO) que empezaron hace más de INICIO_CONTROL_FINALIZADO y cuya
+         * página ya los muestra terminados. Antes de ese tiempo no se consulta la
+         * LNB: un partido dura unas 2 h y casi seguro sigue en juego.
+         */
+        private List<Partido> terminadosSegunGes(LocalDateTime ahora) {
+                LocalDateTime empezaronAntesDe = ahora.minus(INICIO_CONTROL_FINALIZADO);
+                List<Partido> terminados = new ArrayList<>();
+
+                for (Partido partido : partidoRepo.findByEstado(EstadoPartido.PROGRAMADO)) {
+                        if (partido.getFechaHora() == null || partido.getFechaHora().isAfter(empezaronAntesDe)
+                                        || partido.getGesUrl() == null) {
+                                continue;
+                        }
+
+                        if (figuraFinalizado(partido)) {
+                                log.info("[CRON] La LNB ya muestra Finalizado: {} vs {}",
+                                                partido.getEquipoLocal().getSigla(),
+                                                partido.getEquipoVisitante().getSigla());
+                                terminados.add(partido);
+                        } else {
+                                log.info("[CRON] Todavía no figura Finalizado: {} vs {} (inicio {})",
+                                                partido.getEquipoLocal().getSigla(),
+                                                partido.getEquipoVisitante().getSigla(),
+                                                partido.getFechaHora());
+                        }
+                }
+
+                return terminados;
+        }
+
+        /** Separado para poder reemplazarlo en los tests sin salir a la LNB. */
+        boolean figuraFinalizado(Partido partido) {
+                return MarcadorParser.partidoFinalizado(partido.getGesUrl());
         }
 
         /**

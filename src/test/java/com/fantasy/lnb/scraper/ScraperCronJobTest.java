@@ -1,5 +1,6 @@
 package com.fantasy.lnb.scraper;
 
+import com.fantasy.lnb.feature.equipo.EquipoReal;
 import com.fantasy.lnb.feature.equipo.EquipoRealRepository;
 import com.fantasy.lnb.feature.jornada.EstadoPartido;
 import com.fantasy.lnb.feature.jornada.Jornada;
@@ -12,10 +13,16 @@ import com.fantasy.lnb.feature.plantel.PuntuacionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -62,6 +69,63 @@ class ScraperCronJobTest {
         cronJob.procesarPartidosDeJornadaActiva();
 
         verify(puntuacionService, times(1)).calcularPuntajesDeJornada(6L, false);
+    }
+
+    @Test
+    void unPartidoSinActaPublicadaNoRecalculaLaJornada() {
+        Partido sinActa = partido(jornadaVieja);
+        when(partidoRepo.findByEstadoAndEstadisticasProcesadasFalseOrderByFechaHoraAsc(EstadoPartido.FINALIZADO))
+                .thenReturn(List.of(sinActa, partido(jornadaActual)));
+        doThrow(new IllegalStateException("acta vacía")).when(cronJob).procesarPartido(sinActa);
+
+        cronJob.procesarPartidosDeJornadaActiva();
+
+        verify(puntuacionService, never()).calcularPuntajesDeJornada(5L, false);
+        verify(puntuacionService).calcularPuntajesDeJornada(6L, false);
+    }
+
+    @Test
+    void unProgramadoQueLaLnbYaMuestraFinalizadoSeCargaSinEsperarLas3Horas() {
+        Partido terminado = programado(LocalDateTime.now().minusHours(2).minusMinutes(10));
+        when(partidoRepo.findByEstado(EstadoPartido.PROGRAMADO)).thenReturn(List.of(terminado));
+        doReturn(true).when(cronJob).figuraFinalizado(terminado);
+
+        cronJob.procesarPartidosDeJornadaActiva();
+
+        verify(cronJob).procesarPartido(terminado);
+        verify(puntuacionService).calcularPuntajesDeJornada(6L, false);
+    }
+
+    @Test
+    void unProgramadoQueTodaviaSeJuegaNoSeCarga() {
+        Partido enJuego = programado(LocalDateTime.now().minusHours(2).minusMinutes(10));
+        when(partidoRepo.findByEstado(EstadoPartido.PROGRAMADO)).thenReturn(List.of(enJuego));
+        doReturn(false).when(cronJob).figuraFinalizado(enJuego);
+
+        cronJob.procesarPartidosDeJornadaActiva();
+
+        verify(cronJob, never()).procesarPartido(any());
+        verify(puntuacionService, never()).calcularPuntajesDeJornada(anyLong(), anyBoolean());
+    }
+
+    @Test
+    void antesDeLas2HorasDelInicioNiSeConsultaLaLnb() {
+        Partido recienEmpezado = programado(LocalDateTime.now().minusHours(1).minusMinutes(50));
+        Partido futuro = programado(LocalDateTime.now().plusDays(1));
+        when(partidoRepo.findByEstado(EstadoPartido.PROGRAMADO)).thenReturn(List.of(recienEmpezado, futuro));
+
+        cronJob.procesarPartidosDeJornadaActiva();
+
+        verify(cronJob, never()).figuraFinalizado(any());
+        verify(cronJob, never()).procesarPartido(any());
+    }
+
+    private Partido programado(LocalDateTime inicio) {
+        return Partido.builder().jornada(jornadaActual).estado(EstadoPartido.PROGRAMADO).fechaHora(inicio)
+                .gesUrl("https://www.laliganacional.com.ar/laliga/partido/ID/a-vs-b")
+                .equipoLocal(EquipoReal.builder().sigla("LOC").build())
+                .equipoVisitante(EquipoReal.builder().sigla("VIS").build())
+                .build();
     }
 
     private Partido partido(Jornada jornada) {

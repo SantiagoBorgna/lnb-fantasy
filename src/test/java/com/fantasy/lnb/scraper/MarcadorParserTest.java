@@ -59,4 +59,41 @@ class MarcadorParserTest {
 
         assertTrue(MarcadorParser.parsearMarcador(doc, URL).isEmpty());
     }
+
+    @Test
+    void reconoceUnPartidoFinalizado() {
+        assertTrue(MarcadorParser.estaFinalizado(Jsoup.parse(HTML_PARTIDO)));
+    }
+
+    // Recortes del HTML real del 12/12/2026: un partido en juego (con marcador
+    // parcial) y uno que todavía no empezó.
+    @Test
+    void unPartidoEnCursoNoEstaFinalizado() {
+        Document doc = Jsoup.parse("""
+                <div id="score-local" class="marcador-box-movil  ">28</div>
+                <div id="status-partido" class="banner-status-partido en-curso">
+                    <span class="status-dot"></span>
+                    <span>En Curso</span>
+                </div>
+                <div id="score-visitante" class="marcador-box-movil ganador ">31</div>
+                """);
+
+        assertFalse(MarcadorParser.estaFinalizado(doc));
+    }
+
+    @Test
+    void unPartidoNoComenzadoNoEstaFinalizado() {
+        Document doc = Jsoup.parse("""
+                <div id="score-local" class="marcador-box-movil  pendiente">&#x2013;</div>
+                <div id="status-partido" class="banner-status-partido no-comenzado"><span>No comenzado</span></div>
+                <div id="score-visitante" class="marcador-box-movil  pendiente">&#x2013;</div>
+                """);
+
+        assertFalse(MarcadorParser.estaFinalizado(doc));
+    }
+
+    @Test
+    void sinCartelDeEstadoNoEstaFinalizado() {
+        assertFalse(MarcadorParser.estaFinalizado(Jsoup.parse("<div>otra pagina</div>")));
+    }
 }

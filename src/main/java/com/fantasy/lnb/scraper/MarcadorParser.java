@@ -35,6 +35,34 @@ public class MarcadorParser {
                 }
         }
 
+        /**
+         * Indica si la página del partido ya lo muestra terminado (el cartel
+         * #status-partido con la clase "finalizado"; mientras se juega tiene
+         * "en-curso" y antes de empezar "no-comenzado"). Durante el partido la
+         * página ya trae marcador y estadísticas parciales, así que este es el
+         * dato que dice si ya se pueden cargar. Ante un error de conexión
+         * devuelve false: se vuelve a mirar en la próxima pasada.
+         */
+        public static boolean partidoFinalizado(String urlPartido) {
+                try {
+                        Document doc = Jsoup.connect(urlPartido)
+                                        .userAgent("Mozilla/5.0 (compatible; LNBFantasyBot/1.0)")
+                                        .timeout(TIMEOUT)
+                                        .maxBodySize(0)
+                                        .get();
+
+                        return estaFinalizado(doc);
+
+                } catch (IOException e) {
+                        log.error("[MARCADOR] Error de conexión leyendo el estado de {}: {}", urlPartido, e.getMessage());
+                        return false;
+                }
+        }
+
+        static boolean estaFinalizado(Document doc) {
+                return doc.selectFirst("#status-partido.finalizado") != null;
+        }
+
         static Optional<ResultadoPartido> parsearMarcador(Document doc, String urlPartido) {
                 String textoLocal = doc.select("#score-local").text().trim();
                 String textoVisitante = doc.select("#score-visitante").text().trim();
