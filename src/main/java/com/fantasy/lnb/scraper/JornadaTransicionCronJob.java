@@ -153,7 +153,7 @@ public class JornadaTransicionCronJob {
         }
 
         /**
-         * El scraper de estadísticas corre una vez por noche (2 AM), pero el cierre
+         * El scraper de estadísticas corre cada media hora, pero el cierre
          * puede dispararse antes: si se cierra con partidos sin cargar, los puntajes
          * definitivos, el ranking, los promedios y los precios se calculan sin esas
          * estadísticas y después nadie los recalcula. Por eso, antes de cerrar se

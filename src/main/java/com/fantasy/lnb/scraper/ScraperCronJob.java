@@ -38,16 +38,19 @@ public class ScraperCronJob {
         private final PuntuacionService puntuacionService;
 
         /**
-         * Corre todos los días a las 2 AM.
-         * Los partidos de LNB suelen terminar antes de la medianoche,
-         * dando 2 horas de margen para que GES publique el acta digital.
+         * Corre cada media hora (a las en punto y a las y media).
+         * Un partido recién entra acá cuando pasa a FINALIZADO, 3 h después de su
+         * inicio (ver JornadaService.cerrarPartidosVencidos), para no leer un
+         * acta a mitad de partido. Si GES todavía no publicó el acta, el
+         * partido queda FINALIZADO y se reintenta en la próxima pasada. Sin
+         * partidos pendientes, cada pasada es una sola consulta a la base.
          *
          * Flujo:
          * 1. Verifica que haya una jornada EN_JUEGO (si no, no hace nada)
          * 2. Itera sobre los partidos configurados para esa jornada
          * 3. Scraping → aplicar regla de fixture asimétrico → persistir
          */
-        @Scheduled(cron = "0 0 2 * * *")
+        @Scheduled(cron = "0 0,30 * * * *")
         @Transactional
         public void procesarPartidosDeJornadaActiva() {
                 log.info("[CRON] Iniciando scraper de jornada activa...");
