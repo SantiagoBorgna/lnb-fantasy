@@ -4,6 +4,7 @@ import com.fantasy.lnb.feature.admin.dto.AdminQuintetosResponseDto;
 import com.fantasy.lnb.feature.admin.dto.JugadorQuintetoDto;
 import com.fantasy.lnb.feature.estadisticas.EstadisticaPartido;
 import com.fantasy.lnb.feature.estadisticas.EstadisticaPartidoRepository;
+import com.fantasy.lnb.feature.mercado.JugadorReal;
 import com.fantasy.lnb.feature.mercado.PosicionJugador;
 import com.fantasy.lnb.feature.plantel.PlantelJornada;
 import com.fantasy.lnb.feature.plantel.PlantelJornadaRepository;
@@ -109,6 +110,13 @@ public class AdminQuintetosService {
             }
         }
 
+        // 3. Quinteto Precio/Valoración
+        List<JugadorQuintetoDto> quintetoPrecioValoracion = armarQuintetoPrecioValoracion(estadisticasJornada);
+        double puntajePrecioValoracion = quintetoPrecioValoracion.stream()
+                .mapToDouble(JugadorQuintetoDto::getPuntosFantasy).sum();
+        double costoPrecioValoracion = quintetoPrecioValoracion.stream()
+                .mapToDouble(JugadorQuintetoDto::getPrecio).sum();
+
         return AdminQuintetosResponseDto.builder()
                 .nombreUsuarioGanador(nombreUsuario)
                 .usuarioIdGanador(usuarioId)
@@ -118,6 +126,44 @@ public class AdminQuintetosService {
                 .mejorQuintetoUsuario(mejorQuintetoUsuario)
                 .puntajeQuintetoIdeal(puntajeTotalIdeal)
                 .quintetoIdealTeorico(quintetoIdealTeorico)
+                .puntajeQuintetoPrecioValoracion(puntajePrecioValoracion)
+                .costoQuintetoPrecioValoracion(costoPrecioValoracion)
+                .quintetoPrecioValoracion(quintetoPrecioValoracion)
                 .build();
+    }
+
+    /**
+     * Para cada posición elige al jugador con más puntos fantasy por unidad de
+     * precio en la jornada. Usa el precio de mercado actual: no se guarda el
+     * historial de precios por jornada. Solo entran jugadores con puntaje y
+     * precio positivos. Sin capitán: el quinteto mide eficiencia, no techo.
+     */
+    private List<JugadorQuintetoDto> armarQuintetoPrecioValoracion(List<EstadisticaPartido> estadisticas) {
+        Map<PosicionJugador, JugadorQuintetoDto> mejorPorPosicion = new EnumMap<>(PosicionJugador.class);
+        for (EstadisticaPartido e : estadisticas) {
+            JugadorReal jr = e.getJugadorReal();
+            if (jr == null || e.getPuntajeFantasyCalculado() == null) continue;
+            Double precio = jr.getValorMercadoActual();
+            double puntos = e.getPuntajeFantasyCalculado();
+            if (jr.getPosicion() == null || jr.getPosicion() == PosicionJugador.DESCONOCIDO) continue;
+            if (precio == null || precio <= 0 || puntos <= 0) continue;
+
+            double ratio = puntos / precio;
+            JugadorQuintetoDto actual = mejorPorPosicion.get(jr.getPosicion());
+            if (actual == null || ratio > actual.getPuntosPorPrecio()
+                    || (ratio == actual.getPuntosPorPrecio() && puntos > actual.getPuntosFantasy())) {
+                JugadorQuintetoDto dto = JugadorQuintetoDto.desde(jr, puntos, false);
+                dto.setPrecio(precio);
+                dto.setPuntosPorPrecio(ratio);
+                mejorPorPosicion.put(jr.getPosicion(), dto);
+            }
+        }
+
+        List<JugadorQuintetoDto> quinteto = new ArrayList<>();
+        for (PosicionJugador pos : PosicionJugador.values()) {
+            JugadorQuintetoDto dto = mejorPorPosicion.get(pos);
+            if (dto != null) quinteto.add(dto);
+        }
+        return quinteto;
     }
 }

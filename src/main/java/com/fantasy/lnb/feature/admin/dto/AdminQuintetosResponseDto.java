@@ -18,4 +18,9 @@ public class AdminQuintetosResponseDto {
     
     private Double puntajeQuintetoIdeal;
     private List<JugadorQuintetoDto> quintetoIdealTeorico;
+
+    // Mejor jugador de cada posición según puntos fantasy por unidad de precio
+    private Double puntajeQuintetoPrecioValoracion;
+    private Double costoQuintetoPrecioValoracion;
+    private List<JugadorQuintetoDto> quintetoPrecioValoracion;
 }

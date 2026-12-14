@@ -16,6 +16,10 @@ public class JugadorQuintetoDto {
     private PosicionJugador posicion;
     private Double puntosFantasy;
     private Boolean esCapitan;
+
+    // Solo para el quinteto precio/valoración (null en los demás)
+    private Double precio;
+    private Double puntosPorPrecio;
     
     // Para la CamisetaSVG
     private Integer numeroCamiseta;
