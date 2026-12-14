@@ -9,15 +9,25 @@
  *      una revisión diaria: cuando termina una jornada nueva, la planilla se actualiza sola.
  *
  * También queda un menú "Fantasy" en la planilla para actualizar a mano.
+ *
+ * Botón del panel de admin (Utilidades → Actualizar planilla), una sola vez:
+ *   1. Ejecutar `configurarBotonAdmin` y copiar el token que muestra el registro de ejecución.
+ *   2. Implementar → Nueva implementación → tipo "Aplicación web", ejecutar como "Yo",
+ *      acceso "Cualquier usuario". Copiar la URL que termina en /exec.
+ *   3. En Railway, en el backend de cada liga: PLANILLA_URL = esa URL y PLANILLA_TOKEN = el token.
+ *   Si después cambiás el código, Implementar → Gestionar implementaciones → editar →
+ *   versión "Nueva versión", así la URL sigue siendo la misma.
  */
 
 const LIGAS = [
   {
+    id: 'liga-nacional',
     hoja: 'LNB precio/valoracion/pts fantasy',
     nombre: 'Liga Nacional',
     api: 'https://lnb-fantasy-production.up.railway.app/api',
   },
   {
+    id: 'liga-argentina',
     hoja: 'LAB precio/valoracion/pts fantasy',
     nombre: 'Liga Argentina',
     api: 'https://lnb-fantasy-la-prod-production.up.railway.app/api',
@@ -44,6 +54,7 @@ function onOpen() {
 }
 
 function instalar() {
+  guardarIdPlanilla_();
   ScriptApp.getProjectTriggers()
     .filter((t) => t.getHandlerFunction() === 'actualizarSiHayJornadaNueva')
     .forEach((t) => ScriptApp.deleteTrigger(t));
@@ -60,29 +71,94 @@ function actualizarForzado() {
   actualizar_(true);
 }
 
+// ── Botón del panel de admin (aplicación web) ────────────────────────────────
+
+/** Genera (una sola vez) el token que el backend manda en cada pedido y lo muestra en el registro. */
+function configurarBotonAdmin() {
+  guardarIdPlanilla_();
+  const props = PropertiesService.getScriptProperties();
+  let token = props.getProperty('TOKEN_ADMIN');
+  if (!token) {
+    token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('TOKEN_ADMIN', token);
+  }
+  Logger.log('PLANILLA_TOKEN = ' + token);
+}
+
+/**
+ * Lo llama el backend con {"token": "...", "liga": "liga-nacional" | "liga-argentina"}.
+ * Rehace solo la hoja de esa liga con su última jornada finalizada.
+ */
+function doPost(e) {
+  try {
+    const pedido = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const token = PropertiesService.getScriptProperties().getProperty('TOKEN_ADMIN');
+    if (!token || pedido.token !== token) {
+      return respuesta_({ ok: false, error: 'Token inválido' });
+    }
+    const liga = LIGAS.find((l) => l.id === pedido.liga);
+    if (!liga) {
+      return respuesta_({ ok: false, error: 'Liga desconocida: ' + pedido.liga });
+    }
+    return respuesta_(Object.assign({ ok: true }, actualizarLiga_(liga, true)));
+  } catch (err) {
+    return respuesta_({ ok: false, error: err.message });
+  }
+}
+
+function respuesta_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
 // ── Lógica principal ─────────────────────────────────────────────────────────
 
 function actualizar_(forzar) {
-  const props = PropertiesService.getScriptProperties();
   const errores = [];
 
   LIGAS.forEach((liga) => {
     try {
-      const jornada = ultimaJornadaFinalizada_(liga);
-      if (!jornada) return;
-
-      const clave = 'ultimaJornada:' + liga.hoja;
-      if (!forzar && props.getProperty(clave) === String(jornada.id)) return;
-
-      const filas = getJson_(liga.api + '/jornadas/' + jornada.id + '/estadisticas-jugadores');
-      escribirHoja_(liga, jornada, filas);
-      props.setProperty(clave, String(jornada.id));
+      actualizarLiga_(liga, forzar);
     } catch (e) {
       errores.push(liga.nombre + ': ' + e.message);
     }
   });
 
   if (errores.length) throw new Error(errores.join('\n'));
+}
+
+/** Rehace la hoja de una liga si hay jornada nueva (o siempre, si forzar). */
+function actualizarLiga_(liga, forzar) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(120000); // el trigger diario y el botón no escriben la misma hoja a la vez
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const jornada = ultimaJornadaFinalizada_(liga);
+    if (!jornada) return { hoja: liga.hoja, jornada: null, jugadores: 0 };
+
+    const clave = 'ultimaJornada:' + liga.hoja;
+    if (!forzar && props.getProperty(clave) === String(jornada.id)) {
+      return { hoja: liga.hoja, jornada: jornada.numero, jugadores: 0, sinCambios: true };
+    }
+
+    const filas = getJson_(liga.api + '/jornadas/' + jornada.id + '/estadisticas-jugadores');
+    const jugadores = escribirHoja_(liga, jornada, filas);
+    props.setProperty(clave, String(jornada.id));
+    return { hoja: liga.hoja, jornada: jornada.numero, jugadores: jugadores };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Como aplicación web no siempre hay planilla "activa": se guarda su id al instalar.
+function guardarIdPlanilla_() {
+  PropertiesService.getScriptProperties()
+    .setProperty('PLANILLA_ID', SpreadsheetApp.getActiveSpreadsheet().getId());
+}
+
+function planilla_() {
+  const activa = SpreadsheetApp.getActiveSpreadsheet();
+  if (activa) return activa;
+  return SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('PLANILLA_ID'));
 }
 
 function ultimaJornadaFinalizada_(liga) {
@@ -103,13 +179,13 @@ function getJson_(url) {
 // ── Armado de la hoja ────────────────────────────────────────────────────────
 
 function escribirHoja_(liga, jornada, filas) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = planilla_();
   const hoja = ss.getSheetByName(liga.hoja) || ss.insertSheet(liga.hoja);
   hoja.clear();
   hoja.getRange(1, 1, hoja.getMaxRows(), hoja.getMaxColumns()).breakApart();
 
-  // Fuera los jugadores dados de baja, salvo que hayan jugado esta jornada
-  const visibles = filas.filter((f) => f.estado !== 'BAJA' || f.puntosFantasyJornada !== null);
+  // Los mismos jugadores que muestra el Mercado: sin posición asignada o dados de baja no se pueden fichar
+  const visibles = filas.filter((f) => f.posicion !== 'DESCONOCIDO' && f.estado !== 'BAJA');
 
   const equipos = {};
   visibles.forEach((f) => {
@@ -152,6 +228,7 @@ function escribirHoja_(liga, jornada, filas) {
 
   hoja.getRange(1, 1, valores.length, COLUMNAS).setValues(valores);
   darFormato_(hoja, bloques, valores.length);
+  return visibles.length;
 }
 
 function darFormato_(hoja, bloques, totalFilas) {
