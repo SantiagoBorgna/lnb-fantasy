@@ -140,4 +140,24 @@ public interface EstadisticaPartidoRepository
                         "WHERE e.jugadorReal.id = :jugadorId " +
                         "GROUP BY e.jugadorReal.id")
         Optional<JugadorStatsResumenDto> findPromediosByJugadorId(@Param("jugadorId") Long jugadorId);
+
+        /**
+         * Promedios por jugador hasta la jornada indicada (inclusive), para la exportación
+         * de estadísticas por jornada. Cada fila: [jugadorId, promedioFantasy,
+         * promedioValoracion, partidosJugados]. La valoración usa la misma fórmula que
+         * EstadisticasJornadaService.valoracion().
+         */
+        @Query("""
+                        SELECT e.jugadorReal.id,
+                               AVG(e.puntajeFantasyCalculado),
+                               AVG(1.0 * (e.puntos + e.rebotesDefensivos + e.rebotesOfensivos
+                                    + e.asistencias + e.recuperaciones + e.taponesRealizados
+                                    + e.faltasRecibidas - e.perdidas - e.taponesRecibidos
+                                    - e.faltasCometidas - e.tirosCampoFallados - e.tirosLibresFallados)),
+                               COUNT(e)
+                        FROM EstadisticaPartido e
+                        WHERE e.jornada.numero <= :numero
+                        GROUP BY e.jugadorReal.id
+                        """)
+        List<Object[]> findPromediosHastaJornada(@Param("numero") Integer numero);
 }

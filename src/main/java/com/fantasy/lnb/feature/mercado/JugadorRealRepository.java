@@ -72,4 +72,8 @@ public interface JugadorRealRepository extends JpaRepository<JugadorReal, Long> 
                         @Param("ultimas") int ultimas);
 
         List<JugadorReal> findByEquipoReal_Id(Long equipoId);
+
+        // Todos los jugadores con su equipo (exportación de estadísticas por jornada)
+        @Query("SELECT j FROM JugadorReal j JOIN FETCH j.equipoReal")
+        List<JugadorReal> findAllConEquipo();
 }
