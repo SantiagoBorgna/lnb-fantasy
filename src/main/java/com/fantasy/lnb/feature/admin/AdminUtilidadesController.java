@@ -2,6 +2,7 @@ package com.fantasy.lnb.feature.admin;
 
 import com.fantasy.lnb.feature.auth.LogoutService;
 import com.fantasy.lnb.feature.draft.DraftService;
+import com.fantasy.lnb.feature.estadisticas.PlanillaEstadisticasService;
 import com.fantasy.lnb.feature.jornada.Jornada;
 import com.fantasy.lnb.feature.mercado.WaiverService;
 import com.fantasy.lnb.feature.premium.PremiumService;
@@ -42,6 +43,7 @@ public class AdminUtilidadesController {
     private final JornadaRecalculoService jornadaRecalculoService;
     private final MvpJornadaService mvpJornadaService;
     private final FixtureControlService fixtureControlService;
+    private final PlanillaEstadisticasService planillaEstadisticasService;
 
     @PostMapping("/crons/scraper-partidos")
     public ResponseEntity<Map<String, Object>> correrScraperPartidos() {
@@ -113,6 +115,16 @@ public class AdminUtilidadesController {
     @GetMapping("/fixture/diferencias")
     public ResponseEntity<FixtureControlService.ResultadoControl> diferenciasFixture() {
         return ResponseEntity.ok(fixtureControlService.controlar());
+    }
+
+    /**
+     * Rehace en la planilla de Google Sheets la hoja de esta liga con su última jornada
+     * finalizada. Espera el resultado (tarda unos segundos) para poder mostrarlo.
+     */
+    @PostMapping("/planilla/actualizar")
+    public ResponseEntity<Map<String, Object>> actualizarPlanilla() {
+        log.info("[ADMIN][UTILIDADES] Actualización manual de la planilla de estadísticas");
+        return ResponseEntity.ok(Map.of("mensaje", planillaEstadisticasService.actualizar()));
     }
 
     private ResponseEntity<Map<String, Object>> ejecutar(String nombre, Runnable job) {
