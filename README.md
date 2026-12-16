@@ -9,7 +9,7 @@ El sistema está desarrollado en Java usando el ecosistema de Spring, diseñado 
 - **Java & Spring Boot**: Framework principal para la API REST.
 - **Spring Security & OAuth2**: Autenticación segura mediante Google y JWT (JSON Web Tokens).
 - **Spring Data JPA & Hibernate**: ORM para la gestión y persistencia de datos.
-- **PostgreSQL**: Base de datos relacional principal.
+- **MySQL**: Base de datos relacional principal.
 - **Lombok**: Para reducir el código repetitivo en las entidades y DTOs.
 - **Arquitectura Hexagonal / Feature-Based**: Código organizado por dominios de negocio (usuarios, mercado, torneo, showdown, etc.) para mantener bajo acoplamiento.
 
