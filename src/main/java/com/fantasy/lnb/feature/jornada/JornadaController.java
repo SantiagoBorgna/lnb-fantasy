@@ -36,7 +36,7 @@ public class JornadaController {
         return ResponseEntity.ok(Map.of("message", "Torneos H2H recalculados exitosamente. Ya puedes ver los puntos reales."));
     }
 
-    // GET /api/jornadas/seed-public -> Permite inicializar fixture sin login
+    // GET /api/jornadas/seed-public -> Inicializa el fixture si no hay jornadas (solo ADMIN)
     @GetMapping("/seed-public")
     public ResponseEntity<?> seedPublic() {
         if (jornadaRepo.count() == 0) {
@@ -91,7 +91,7 @@ public class JornadaController {
      * POST /api/jornadas/clonar-planteles
      * Dispara el clonado masivo manualmente.
      * Idempotente — no duplica si ya fue clonado.
-     * Proteger con rol ADMIN en el Módulo 6 extendido.
+     * Solo ADMIN (ver SecurityConfig).
      */
     @PostMapping("/clonar-planteles")
     public ResponseEntity<?> clonarPlanteles() {
@@ -126,8 +126,7 @@ public class JornadaController {
      * PATCH /api/jornadas/{id}/finalizar
      *
      * Endpoints de administración para forzar transiciones manualmente.
-     * En el Módulo 6 se protegerán con rol ADMIN.
-     * Por ahora requieren JWT válido (anyRequest().authenticated()).
+     * Solo ADMIN (ver SecurityConfig).
      */
     @PatchMapping("/{id}/iniciar")
     public ResponseEntity<JornadaDto> iniciar(@PathVariable Long id) {

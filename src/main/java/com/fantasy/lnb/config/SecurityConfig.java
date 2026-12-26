@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -49,6 +50,14 @@ public class SecurityConfig {
                                 // ── Rutas públicas vs protegidas ─────────────────────────────────
                                 .authorizeHttpRequests(auth -> auth
 
+                                                // Pruebas y procesos manuales, solo ADMIN. Va antes de las públicas porque
+                                                // gana la primera regla que coincide (/api/showdown/** es público).
+                                                .requestMatchers(
+                                                                "/api/showdown/crear-test",
+                                                                "/api/mercado/forzar-actualizacion",
+                                                                "/api/waivers/test-procesar")
+                                                .hasRole("ADMIN")
+
                                                 // ── Rutas completamente públicas ─────────────────────────────
                                                 .requestMatchers(
                                                                 "/api/auth/login",
@@ -61,8 +70,6 @@ public class SecurityConfig {
                                                                 "/api/mercado/jugadores",
                                                                 "/api/mercado/jugadores/**",
                                                                 "/api/lideres/**",
-                                                                "/api/jornadas",
-                                                                "/api/jornadas/**",
                                                                 "/api/ranking/**",
                                                                 "/api/torneos",
                                                                 "/api/torneos/*/tabla",
@@ -73,8 +80,19 @@ public class SecurityConfig {
                                                                 "/api/onboarding/equipos")
                                                 .permitAll()
 
+                                                // Jornadas: solo las consultas son públicas. Lo demás (crear, iniciar,
+                                                // finalizar, clonar, seeds) modifica datos y es de ADMIN, aunque sea GET:
+                                                // una ruta nueva queda cerrada salvo que se la agregue acá.
+                                                .requestMatchers(HttpMethod.GET,
+                                                                "/api/jornadas",
+                                                                "/api/jornadas/activa",
+                                                                "/api/jornadas/proxima",
+                                                                "/api/jornadas/*/partidos",
+                                                                "/api/jornadas/*/estadisticas-jugadores")
+                                                .permitAll()
+
                                                 // ── Rutas exclusivas de ADMIN ─────────────────────────────────
-                                                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                                                .requestMatchers("/api/admin/**", "/api/jornadas/**").hasRole("ADMIN")
 
                                                 // ── Todo lo demás requiere JWT válido (cualquier rol) ─────────
                                                 .anyRequest().authenticated())
